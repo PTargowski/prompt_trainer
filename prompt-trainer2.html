@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trener Prompt Engineeringu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes slideIn {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+        .animate-slide-in {
+            animation: slideIn 0.5s ease-out;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        .animate-spin {
+            animation: spin 1s linear infinite;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen p-4">
+    <div id="app"></div>
+
+    <script>
+        // Stan aplikacji
+        let state = {
+            currentLesson: 0,
+            userPrompt: '',
+            feedback: null,
+            score: 0,
+            completedLessons: [],
+            testingPrompt: false,
+            apiResponse: null,
+            showComparison: false,
+            unlockedAchievements: [],
+            showAchievementPopup: null,
+            totalApiTests: 0,
+            perfectScores: 0
+        };
+
+        // Lekcje
+        const lessons = [
+            {
+                id: 1,
+                title: "Jasność i Szczegółowość",
+                description: "Im bardziej precyzyjny prompt, tym lepsza odpowiedź",
+                badExample: "Napisz o psach",
+                goodExample: "Napisz 3-akapitowy artykuł o rasach psów odpowiednich dla rodzin z małymi dziećmi, uwzględniając temperament, wymagania dotyczące aktywności i łatwość treningu",
+                task: "Przepisz prompt aby był bardziej szczegółowy",
+                originalPrompt: "Napisz przepis na ciasto",
+                testPrompt: "Napisz przepis",
+                criteria: [
+                    "Określ typ ciasta",
+                    "Podaj liczbę porcji lub rozmiar",
+                    "Wskaż poziom trudności lub czas przygotowania",
+                    "Dodaj dodatkowe wymagania"
+                ]
+            },
+            {
+                id: 2,
+                title: "Few-Shot Learning",
+                description: "Pokazuj przykłady tego, czego oczekujesz",
+                badExample: "Przetłumacz na język formalny",
+                goodExample: "Przetłumacz na język formalny z przykładami:\nNieformalny: 'Cześć'\nFormalny: 'Dzień dobry'",
+                task: "Dodaj 2-3 przykłady do promptu",
+                originalPrompt: "Klasyfikuj opinie jako pozytywne lub negatywne",
+                testPrompt: "Sklasyfikuj opinię",
+                criteria: [
+                    "Dodaj co najmniej 2 przykłady",
+                    "Przykłady pokazują różne przypadki",
+                    "Format jest konsekwentny",
+                    "Jasno określ zadanie"
+                ]
+            },
+            {
+                id: 3,
+                title: "Chain-of-Thought",
+                description: "Poproś model o pokazanie rozumowania krok po kroku",
+                badExample: "Ile to 15% z 240?",
+                goodExample: "Oblicz 15% z 240 krok po kroku",
+                task: "Dodaj instrukcję myślenia krok po kroku",
+                originalPrompt: "Czy powinienem kupić ten samochód?",
+                testPrompt: "Czy warto kupić samochód?",
+                criteria: [
+                    "Poproś o analizę krok po kroku",
+                    "Wymień aspekty do rozważenia",
+                    "Zachęć do porównania",
+                    "Poproś o podsumowanie"
+                ]
+            },
+            {
+                id: 4,
+                title: "Określenie Roli",
+                description: "Przypisz modelowi konkretną rolę eksperta",
+                badExample: "Jak zainwestować pieniądze?",
+                goodExample: "Jesteś doradcą finansowym. Wyjaśnij strategie inwestycyjne",
+                task: "Dodaj definicję roli do promptu",
+                originalPrompt: "Sprawdź mój kod",
+                testPrompt: "Czy ten kod jest dobry?",
+                criteria: [
+                    "Określ rolę eksperta",
+                    "Dodaj kontekst doświadczenia",
+                    "Wskaż ton komunikacji",
+                    "Zachowaj oryginalne zadanie"
+                ]
+            },
+            {
+                id: 5,
+                title: "Format Odpowiedzi",
+                description: "Precyzuj dokładnie jak ma wyglądać odpowiedź",
+                badExample: "Porównaj iPhone i Android",
+                goodExample: "Stwórz tabelę porównawczą z kategoriami",
+                task: "Określ dokładny format wyjścia",
+                originalPrompt: "Wyjaśnij fotosyntezę",
+                testPrompt: "Wyjaśnij fotosyntezę",
+                criteria: [
+                    "Określ strukturę",
+                    "Podaj długość",
+                    "Wskaż formatowanie",
+                    "Określ kolejność"
+                ]
+            }
+        ];
+
+        // Osiągnięcia
+        const achievements = [
+            { id: 'first_steps', title: 'Pierwsze Kroki', description: 'Ukończ pierwszą lekcję', icon: '🎯' },
+            { id: 'quick_learner', title: 'Szybki Uczeń', description: 'Ukończ 3 lekcje', icon: '⚡' },
+            { id: 'master', title: 'Mistrz Promptów', description: 'Ukończ wszystkie lekcje', icon: '👑' },
+            { id: 'perfectionist', title: 'Perfekcjonista', description: 'Zdobądź 100 punktów', icon: '💎' },
+            { id: 'high_scorer', title: 'Wysoki Wynik', description: 'Zdobądź 500 punktów', icon: '🏆' },
+            { id: 'api_explorer', title: 'Eksperymentator API', description: 'Przetestuj 5 promptów', icon: '🔬' },
+            { id: 'api_master', title: 'Mistrz API', description: 'Przetestuj 20 promptów', icon: '🚀' },
+            { id: 'dedicated', title: 'Oddany Uczeń', description: 'Zdobądź 1000 punktów', icon: '⭐' },
+            { id: 'overachiever', title: 'Ponad Wymagania', description: 'Prompt dłuższy niż 500 znaków', icon: '📝' },
+            { id: 'complete_set', title: 'Kolekcjoner', description: 'Odblokuj 5 osiągnięć', icon: '🎁' }
+        ];
+
+        // Funkcje pomocnicze
+        function checkAchievements() {
+            const checks = [
+                { id: 'first_steps', condition: state.completedLessons.length >= 1 },
+                { id: 'quick_learner', condition: state.completedLessons.length >= 3 },
+                { id: 'master', condition: state.completedLessons.length === lessons.length },
+                { id: 'perfectionist', condition: state.perfectScores >= 1 },
+                { id: 'high_scorer', condition: state.score >= 500 },
+                { id: 'api_explorer', condition: state.totalApiTests >= 5 },
+                { id: 'api_master', condition: state.totalApiTests >= 20 },
+                { id: 'dedicated', condition: state.score >= 1000 },
+                { id: 'overachiever', condition: state.userPrompt.length >= 500 },
+                { id: 'complete_set', condition: state.unlockedAchievements.length >= 5 }
+            ];
+
+            checks.forEach(check => {
+                if (check.condition && !state.unlockedAchievements.includes(check.id)) {
+                    state.unlockedAchievements.push(check.id);
+                    const achievement = achievements.find(a => a.id === check.id);
+                    state.showAchievementPopup = achievement;
+                    render();
+                    setTimeout(() => {
+                        state.showAchievementPopup = null;
+                        render();
+                    }, 4000);
+                }
+            });
+        }
+
+        async function testPromptWithAPI(promptToTest, isOriginal = false) {
+            state.testingPrompt = true;
+            state.apiResponse = null;
+            render();
+
+            try {
+                const response = await fetch('https://api.anthropic.com/v1/messages', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        model: 'claude-sonnet-4-20250514',
+                        max_tokens: 1000,
+                        messages: [{ role: 'user', content: promptToTest }]
+                    })
+                });
+
+                if (!response.ok) throw new Error('API Error');
+
+                const data = await response.json();
+                const responseText = data.content.map(item => item.type === 'text' ? item.text : '').join('\\n');
+
+                state.apiResponse = {
+                    type: isOriginal ? 'original' : 'improved',
+                    prompt: promptToTest,
+                    response: responseText,
+                    tokens: data.usage?.output_tokens || 0
+                };
+
+                if (!isOriginal) state.totalApiTests++;
+
+            } catch (error) {
+                state.apiResponse = { error: true, message: 'Błąd podczas testowania promptu' };
+            } finally {
+                state.testingPrompt = false;
+                render();
+                checkAchievements();
+            }
+        }
+
+        async function comparePrompts() {
+            state.showComparison = true;
+            render();
+            await testPromptWithAPI(lessons[state.currentLesson].testPrompt, true);
+            setTimeout(() => testPromptWithAPI(state.userPrompt, false), 1000);
+        }
+
+        function checkPrompt() {
+            const lesson = lessons[state.currentLesson];
+            let points = 0;
+            const met = [];
+            const notMet = [];
+
+            if (state.userPrompt.length > lesson.originalPrompt.length * 1.5) {
+                points += 20;
+                met.push("Prompt jest bardziej szczegółowy");
+            } else {
+                notMet.push("Prompt powinien być bardziej szczegółowy");
+            }
+
+            const keywords = {
+                0: ['typ', 'porcj', 'czas'],
+                1: ['przykład', 'pozytywn'],
+                2: ['krok', 'analiz'],
+                3: ['jesteś', 'ekspert'],
+                4: ['format', 'struktur']
+            };
+
+            const lessonKeywords = keywords[state.currentLesson] || [];
+            let keywordMatches = 0;
+            
+            lessonKeywords.forEach(keyword => {
+                if (state.userPrompt.toLowerCase().includes(keyword)) keywordMatches++;
+            });
+
+            if (keywordMatches >= 1) {
+                points += 30;
+                met.push("Zawiera kluczowe elementy");
+            } else {
+                notMet.push("Brakuje kluczowych elementów");
+            }
+
+            if (state.userPrompt.includes('\\n') || state.userPrompt.includes(':')) {
+                points += 25;
+                met.push("Ma dobrą strukturę");
+            } else {
+                notMet.push("Dodaj strukturę");
+            }
+
+            if (state.userPrompt.length > lesson.originalPrompt.length * 2.5) {
+                points += 25;
+            }
+
+            state.feedback = { points, met, notMet, passed: points >= 50 };
+
+            if (points >= 50 && !state.completedLessons.includes(lesson.id)) {
+                state.completedLessons.push(lesson.id);
+                state.score += points;
+            }
+
+            if (points === 100) state.perfectScores++;
+
+            render();
+            setTimeout(checkAchievements, 500);
+        }
+
+        function nextLesson() {
+            if (state.currentLesson < lessons.length - 1) {
+                state.currentLesson++;
+                state.userPrompt = '';
+                state.feedback = null;
+                state.apiResponse = null;
+                state.showComparison = false;
+                render();
+                setTimeout(checkAchievements, 500);
+            }
+        }
+
+        // Render
+        function render() {
+            const lesson = lessons[state.currentLesson];
+            const progress = (state.completedLessons.length / lessons.length) * 100;
+
+            document.getElementById('app').innerHTML = `
+                ${state.showAchievementPopup ? `
+                    <div class="fixed top-4 right-4 z-50 animate-slide-in">
+                        <div class="bg-gradient-to-r from-yellow-400 to-orange-500 text-white rounded-lg shadow-2xl p-6 max-w-sm border-4 border-yellow-300">
+                            <div class="flex items-center gap-4">
+                                <div class="text-6xl">${state.showAchievementPopup.icon}</div>
+                                <div>
+                                    <div class="text-sm font-semibold mb-1">Osiągnięcie!</div>
+                                    <h3 class="text-xl font-bold mb-1">${state.showAchievementPopup.title}</h3>
+                                    <p class="text-sm">${state.showAchievementPopup.description}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                ` : ''}
+
+                <div class="max-w-6xl mx-auto">
+                    <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                        <div class="flex items-center justify-between mb-4 flex-wrap gap-4">
+                            <h1 class="text-3xl font-bold text-gray-800">🎓 Trener Prompt Engineeringu</h1>
+                            <div class="flex items-center gap-4">
+                                <div class="bg-indigo-100 px-4 py-2 rounded-lg">
+                                    <span class="text-sm font-semibold text-indigo-900">⚡ API</span>
+                                </div>
+                                <div class="bg-purple-100 px-4 py-2 rounded-lg">
+                                    <span class="text-sm font-semibold text-purple-900">🏅 ${state.unlockedAchievements.length}/${achievements.length}</span>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-2xl">🏆</span>
+                                    <span class="text-xl font-bold text-gray-700">${state.score}</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="w-full bg-gray-200 rounded-full h-3">
+                            <div class="bg-indigo-600 h-3 rounded-full transition-all duration-500" style="width: ${progress}%"></div>
+                        </div>
+                        <p class="text-sm text-gray-600 mt-2">Lekcja ${state.currentLesson + 1} z ${lessons.length}</p>
+                    </div>
+
+                    <div class="grid lg:grid-cols-2 gap-6">
+                        <div class="bg-white rounded-lg shadow-lg p-6">
+                            <h2 class="text-2xl font-bold text-gray-800 mb-2">🎯 ${lesson.title}</h2>
+                            <p class="text-gray-600 mb-4">${lesson.description}</p>
+
+                            <div class="space-y-3 mb-6">
+                                <div class="border-2 border-red-200 bg-red-50 rounded-lg p-4">
+                                    <h3 class="font-semibold text-red-800 mb-2">❌ Słaby prompt</h3>
+                                    <p class="text-sm text-gray-700 font-mono bg-white p-3 rounded">${lesson.badExample}</p>
+                                </div>
+
+                                <div class="border-2 border-green-200 bg-green-50 rounded-lg p-4">
+                                    <h3 class="font-semibold text-green-800 mb-2">✅ Dobry prompt</h3>
+                                    <p class="text-sm text-gray-700 font-mono bg-white p-3 rounded">${lesson.goodExample}</p>
+                                </div>
+                            </div>
+
+                            <div class="bg-indigo-50 border-2 border-indigo-200 rounded-lg p-4">
+                                <h3 class="font-semibold text-indigo-900 mb-3">💡 Zadanie: ${lesson.task}</h3>
+                                <div class="bg-white p-3 rounded mb-3">
+                                    <p class="text-sm text-gray-500 mb-1">Oryginalny prompt:</p>
+                                    <p class="font-mono text-gray-800">${lesson.originalPrompt}</p>
+                                </div>
+                                <p class="text-sm text-gray-600 mb-2">Kryteria:</p>
+                                <ul class="text-sm text-gray-700 space-y-1">
+                                    ${lesson.criteria.map(c => `<li>• ${c}</li>`).join('')}
+                                </ul>
+                            </div>
+                        </div>
+
+                        <div class="space-y-6">
+                            <div class="bg-white rounded-lg shadow-lg p-6">
+                                <h3 class="font-bold text-gray-800 mb-3">Twój ulepszony prompt</h3>
+                                
+                                <textarea 
+                                    id="userPrompt"
+                                    class="w-full h-48 p-3 border-2 border-gray-300 rounded-lg focus:border-indigo-500 focus:outline-none font-mono text-sm mb-4"
+                                    placeholder="Przepisz i ulepsz prompt tutaj..."
+                                    oninput="state.userPrompt = this.value; render();"
+                                >${state.userPrompt}</textarea>
+
+                                <div class="flex gap-3">
+                                    <button 
+                                        onclick="checkPrompt()"
+                                        ${state.userPrompt.length < 10 ? 'disabled' : ''}
+                                        class="flex-1 bg-indigo-600 text-white py-3 rounded-lg font-semibold hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+                                    >
+                                        Sprawdź
+                                    </button>
+                                    
+                                    <button 
+                                        onclick="comparePrompts()"
+                                        ${state.userPrompt.length < 10 || state.testingPrompt ? 'disabled' : ''}
+                                        class="flex-1 bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+                                    >
+                                        ${state.testingPrompt ? '⏳ Test...' : '▶️ Testuj API'}
+                                    </button>
+                                </div>
+
+                                ${state.feedback ? `
+                                    <div class="mt-4 p-4 rounded-lg border-2 ${state.feedback.passed ? 'bg-green-50 border-green-200' : 'bg-yellow-50 border-yellow-200'}">
+                                        <h3 class="font-bold text-lg mb-2 ${state.feedback.passed ? 'text-green-800' : 'text-yellow-800'}">
+                                            ${state.feedback.passed ? '🎉 Świetnie!' : '💡 Możesz lepiej!'}
+                                        </h3>
+                                        <p class="text-gray-700 mb-3">Punkty: <strong>${state.feedback.points}</strong></p>
+
+                                        ${state.feedback.met.length > 0 ? `
+                                            <div class="mb-2">
+                                                <p class="text-sm font-semibold text-green-700 mb-1">✓ Dobrze:</p>
+                                                <ul class="text-sm text-gray-700">
+                                                    ${state.feedback.met.map(m => `<li>• ${m}</li>`).join('')}
+                                                </ul>
+                                            </div>
+                                        ` : ''}
+
+                                        ${state.feedback.notMet.length > 0 ? `
+                                            <div class="mb-3">
+                                                <p class="text-sm font-semibold text-yellow-700 mb-1">○ Do poprawy:</p>
+                                                <ul class="text-sm text-gray-700">
+                                                    ${state.feedback.notMet.map(n => `<li>• ${n}</li>`).join('')}
+                                                </ul>
+                                            </div>
+                                        ` : ''}
+
+                                        ${state.feedback.passed && state.currentLesson < lessons.length - 1 ? `
+                                            <button onclick="nextLesson()" class="w-full bg-green-600 text-white py-2 rounded-lg font-semibold hover:bg-green-700">
+                                                Następna ➡️
+                                            </button>
+                                        ` : ''}
+
+                                        ${state.feedback.passed && state.currentLesson === lessons.length - 1 ? `
+                                            <div class="text-center">
+                                                <p class="text-lg font-bold text-green-800">🏆 Gratulacje! Ukończyłeś wszystkie lekcje!</p>
+                                                <p class="text-gray-600 mt-2">Łączny wynik: <strong>${state.score}</strong> punktów</p>
+                                            </div>
+                                        ` : ''}
+                                    </div>
+                                ` : ''}
+                            </div>
+
+                            ${state.showComparison && state.apiResponse && !state.apiResponse.error ? `
+                                <div class="bg-white rounded-lg shadow-lg p-6">
+                                    <h3 class="font-bold text-gray-800 mb-4">⚡ Odpowiedź API</h3>
+                                    <div class="bg-gray-50 rounded-lg p-4 border-2">
+                                        <p class="text-xs font-semibold mb-2">${state.apiResponse.type === 'original' ? 'ORYGINALNY' : 'TWÓJ PROMPT'}</p>
+                                        <p class="text-sm font-mono mb-3">${state.apiResponse.prompt}</p>
+                                        <p class="text-xs font-semibold mb-2">ODPOWIEDŹ:</p>
+                                        <div class="text-sm bg-white p-3 rounded border max-h-64 overflow-y-auto">
+                                            ${state.apiResponse.response}
+                                        </div>
+                                    </div>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-lg shadow-lg p-6 mt-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="font-bold text-gray-800 text-xl">🏅 Osiągnięcia</h3>
+                            <span class="bg-purple-100 text-purple-800 px-3 py-1 rounded-full text-sm font-semibold">
+                                ${state.unlockedAchievements.length}/${achievements.length}
+                            </span>
+                        </div>
+
+                        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                            ${achievements.map(achievement => {
+                                const isUnlocked = state.unlockedAchievements.includes(achievement.id);
+                                return `
+                                    <div class="relative rounded-lg p-4 border-2 ${isUnlocked ? 'bg-gradient-to-br from-yellow-50 to-orange-50 border-yellow-300' : 'bg-gray-50 border-gray-200 opacity-60'}">
+                                        ${isUnlocked ? '<div class="absolute -top-2 -right-2 bg-green-500 text-white rounded-full p-1 text-xs">✓</div>' : ''}
+                                        <div class="flex items-start gap-3">
+                                            <div class="text-4xl">${achievement.icon}</div>
+                                            <div>
+                                                <h4 class="font-bold mb-1 ${isUnlocked ? 'text-gray-900' : 'text-gray-500'}">${achievement.title}</h4>
+                                                <p class="text-sm ${isUnlocked ? 'text-gray-700' : 'text-gray-400'}">${achievement.description}</p>
+                                                ${isUnlocked ? '<p class="text-xs font-semibold text-yellow-700 mt-2">⭐ Odblokowane!</p>' : ''}
+                                            </div>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Inicjalizacja
+        render();
+    </script>
+</body>
+</html>
